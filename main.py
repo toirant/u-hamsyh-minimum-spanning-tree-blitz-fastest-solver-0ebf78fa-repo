@@ -6,8 +6,12 @@ minimum spanning tree, or -1 when the graph is not connected.
 
 Grading channels (per the bounty rules): the graph comes from
 /input/<id>.in (the only file in /input) and the answer goes to
-/output/<id>.out. When there is no /input file (local runs, examples),
-the program reads stdin and prints the answer to stdout instead.
+/output/<id>.out. The harness also publishes those mounts through the
+environment (MAKEFUN_INPUT_DIR / MAKEFUN_OUTPUT_DIR), which is how the
+kit's local process driver exposes them; the mounts' own paths are used
+when the variables are set, and /input and /output otherwise. When there
+is no input directory at all (local runs, examples), the program reads
+stdin and prints the answer to stdout instead.
 
 Input format: first line "n m", then m lines "u v w" with 0-based
 vertices and 0 <= w < 2**62. The answer can exceed 2**63, so all
@@ -72,26 +76,33 @@ def solve_from_bytes(data):
     return total if taken == need else -1
 
 
-def main():
-    in_path = None
-    out_path = None
+def find_case_dirs():
+    """Return (input_dir, output_dir) for the graded case, or (None, None)."""
+    in_dir = os.environ.get("MAKEFUN_INPUT_DIR") or "/input"
+    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
     try:
-        names = os.listdir("/input")
-        ins = [name for name in names if name.endswith(".in")]
-        if ins:
-            in_path = os.path.join("/input", ins[0])
-            stem = ins[0][:-3]
-            out_path = os.path.join("/output", stem + ".out")
+        names = os.listdir(in_dir)
     except OSError:
-        in_path = None
+        return None, None
+    ins = [name for name in names if name.endswith(".in")]
+    if not ins:
+        return None, None
+    return in_dir, out_dir
 
-    if in_path is not None:
-        with open(in_path, "rb") as fh:
+
+def main():
+    in_dir, out_dir = find_case_dirs()
+    if in_dir is not None:
+        name = sorted(
+            name for name in os.listdir(in_dir) if name.endswith(".in")
+        )[0]
+        with open(os.path.join(in_dir, name), "rb") as fh:
             data = fh.read()
         answer = solve_from_bytes(data)
-        # /output is mounted by the grader; never remove it, just write in.
-        os.makedirs("/output", exist_ok=True)
-        with open(out_path, "w") as fh:
+        # The output mount is provided by the grader; never remove it,
+        # just write the answer file inside it.
+        os.makedirs(out_dir, exist_ok=True)
+        with open(os.path.join(out_dir, name[:-3] + ".out"), "w") as fh:
             fh.write(str(answer) + "\n")
     else:
         answer = solve_from_bytes(sys.stdin.buffer.read())
